@@ -3,7 +3,7 @@ import ssl
 from logging import log
 
 
-HOST = "penguin.tailb313f8.ts.net"
+HOST = "PUT YOUR FUNNEL ADDRESS"
 PORT = 443
 
 raw_client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
