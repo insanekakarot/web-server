@@ -3,8 +3,8 @@ import ssl
 from logging import log
 
 
-HOST = "PUT_YOUR_FUNNEL_ADDRESS"
-PORT = 10000
+HOST = "penguin.tailb313f8.ts.net"
+PORT = 443
 
 raw_client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 raw_client.settimeout(10)

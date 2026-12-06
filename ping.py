@@ -110,7 +110,7 @@ class Ping:
 
         elif not packets_received == packets_transmitted:
           log(f"{packets_lost}% Packets got lost!")
-          if packets_lost >= 50:
+          if int(packets_lost) >= 50:
             return True
 
           else:
@@ -133,9 +133,10 @@ class Ping:
     is_connection_stable = self._ping_address(address, counts, timeout)
     if is_connection_stable:
       log("Connection Stable, we can continue next process!")
-
+      return True
     else:
       log(f"Please Contact your Internet Service Provider!")
+      return False
 
 
 # Tests

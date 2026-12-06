@@ -1,9 +1,12 @@
 import socket
+import json
 from logging import log, current_time_code
+from connections import Connections
 
 
 HOST = "0.0.0.0"
 PORT = 1101
+connections = Connections()
 
 def write_request(message):
   current_time = current_time_code()
@@ -28,13 +31,28 @@ while True:
     
     while True:
       try:
-        data = client_sock.recv(4096)
-        
+        data = client_sock.recv(65532)
+        print(data)
         if not data:
           log(f"[-] Client {client_address} Connection Closed!")
           break
           
         log(f"Message: {data.decode()}")
+        raw_request = data.decode()
+        request = json.loads(raw_request)
+        if isinstance(request, dict):
+          print(request.get("type"))
+
+          if request.get("type") == "register":
+            connection: str = str(client_address[0]) + ":" + str(client_address[1])
+            print(f"Registering Connection {connection}")
+            print(f"Before adding connections: {connections.connections}")
+            connections.add_connection(connection)
+            print(f"After adding connections: {connections.connections}")
+            client_sock.sendall(b"Connection Added!")
+            break
+
+          
         file = write_request(data.decode())
         log(f"Request Saved with file named {file}")
         log(f"Sender Address: {client_sock.getpeername()}")
@@ -44,6 +62,7 @@ while True:
         response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nServer: OpenSource Web Server\r\n\r\nHello from Tailscale Edge Server!"
         client_sock.sendall(response.encode())
         log(f"Response Successfully Send to the {client_address}")
+        print("Active Connnections:", connections.connections)
 
         break
 
@@ -52,6 +71,8 @@ while True:
         break
 
     client_sock.close()
+    connections.remove_connection(connection)
+    print(connections.connections)
     log("[-] Socket Recycled. Waiting for brand new connection...")
     
   except KeyboardInterrupt:
