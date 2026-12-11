@@ -1,18 +1,21 @@
-from logging import log
+from attributes.logging import log
 from ping import Ping
+from dns.urrlb import DNS
 import socket
 import json
 import ssl
 import subprocess
 
 
-EDGE_HOST = "YOUR_FUNNEL_ADDRESS"
+EDGE_HOST = "PUT YOUR FUNNEL ADDRESS"
 EDGE_PORT = 443
 
 HOST = "127.0.0.1"
 PORT = 14442
 
+domain: str = "abc.com"
 ping = Ping()
+dns = DNS()
 
 def open_connection(SERVICE_HOST, SERVICE_PORT, EDGE_HOST, EDGE_PORT, timeout: int = 30):
   raw_client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -30,7 +33,9 @@ def open_connection(SERVICE_HOST, SERVICE_PORT, EDGE_HOST, EDGE_PORT, timeout: i
 
   log(f"Connecting to the '{EDGE_HOST}'...")
   try:
+    secure_client.settimeout(timeout)
     secure_client.connect((EDGE_HOST, EDGE_PORT))
+    
     log(f"Successfully Connected to the '{EDGE_HOST}'!")
 
     return secure_client
@@ -42,7 +47,13 @@ def open_connection(SERVICE_HOST, SERVICE_PORT, EDGE_HOST, EDGE_PORT, timeout: i
 def send_request(secure_socket, request):
   try:
     log(f"Sending Request to the Server...")
-    print(request)
+    parsed_request = request.decode()
+    # parsed_request = json.dumps(parsed_request, indent=2)
+    print(isinstance(parsed_request, list))
+    
+    # for req in parsed_request:
+    #   print(req)
+      
     secure_socket.sendall(request)
     log(f"Successfully Send!")
     response = secure_socket.recv(8192)
@@ -54,13 +65,30 @@ def send_request(secure_socket, request):
     print(e)
 
 
-registration = {"type": "register", "domain": "xyz.com"}
-payload = (json.dumps(registration) + "\n").encode()
+def check_DNS():
+  global domain
+  log(f"Checking DNS...")
+  # print()
+  dns_records = dns.check_dns(domain)
+  log(f"DNS Recieved Successfully!")
+  # print()
+  return dns_records
+  
+
+
+registration = {"request_type": "register", "domain": "xyz.com"}
 # print(payload)
 is_connected = ping.check_ping(EDGE_HOST)
 if is_connected:
   secure_socket = open_connection(HOST, PORT, EDGE_HOST, EDGE_PORT)
+  
+  dns_records = check_DNS()
+  # print(dns_records)
+  dns_records.append(registration)
+  # print(dns_records)
   print(secure_socket)
+  payload = (json.dumps(dns_records) + "\n").encode()
+  # print(payload)
   send_request(secure_socket, payload)
 
 
