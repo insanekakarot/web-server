@@ -1,4 +1,4 @@
-from logging import log
+from attributes.logging import log
 import subprocess
 import time
 import re
