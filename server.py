@@ -15,11 +15,27 @@ connections = Connections()
 
 def write_request(message):
   current_time = current_time_code()
-  filename = "request_" + str(current_time) + ".txt"
+  filename = "request_" + str(current_time) + "_" + uuid.uuid4().hex[:8] + ".txt"   # unique, even in the same second
   with open(filename, "w", encoding="utf-8") as file:
     file.write(message)
 
   return filename
+
+
+def read_message(sock, max_bytes=65536):
+  """
+  TCP can deliver one message in several pieces, so keep reading until it is complete:
+  a JSON message from register_conn.py ends with "\\n", an HTTP request ends with a blank line.
+  """
+  data = b""
+  while len(data) < max_bytes:
+    chunk = sock.recv(4096)
+    if not chunk:                      # the client closed the connection
+      break
+    data += chunk
+    if data.endswith(b"\n") or b"\r\n\r\n" in data:
+      break
+  return data
 
 
 def send_registration(domain, service_host, service_port):
@@ -69,10 +85,11 @@ while True:
   try:
     client_sock, client_address = server.accept()
     log(f"{client_address} Connected!")
-    
+    client_sock.settimeout(10)    # give up on a silent client after 10 seconds
+
     while True:
       try:
-        data = client_sock.recv(65532)
+        data = read_message(client_sock)
         print(data)
         if not data:
           log(f"[-] Client {client_address} Connection Closed!")
@@ -80,7 +97,10 @@ while True:
           
         log(f"Message: {data.decode()}")
         raw_request = data.decode()
-        request = json.loads(raw_request)
+        try:
+          request = json.loads(raw_request)
+        except json.JSONDecodeError:
+          request = None        # not JSON → a normal HTTP visit
         # register_conn.py sends a list: [dns records..., {"request_type": "register", ...}]
         registration = None
         if isinstance(request, list):
@@ -128,9 +148,6 @@ while True:
 
   except Exception as main_error:
     print(f"\n[-] Critical Problem: {main_error}")
-    
-  except server.timeout():
-    log("Timeout!")
 
 
 server.close()
