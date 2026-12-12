@@ -1,11 +1,16 @@
+import os, time, uuid, threading
+import urllib.request, urllib.error
+from datetime import datetime, timezone
 import socket
 import json
-from logging import log, current_time_code
+from attributes.logging import log, current_time_code
 from connections import Connections
 
 
 HOST = "0.0.0.0"
 PORT = 1101
+JAVA_URL = "http://127.0.0.1:1200/register"
+REGISTER_TOKEN = os.environ.get("REGISTER_TOKEN")
 connections = Connections()
 
 def write_request(message):
@@ -15,7 +20,43 @@ def write_request(message):
     file.write(message)
 
   return filename
-  
+
+
+def send_registration(domain, service_host, service_port):
+  """
+  Sends one registration to the Java endpoint, which saves it in PostgreSQL.
+  Runs in a background thread. Retries on 503 or no answer, with the SAME
+  registration_id, so the database never gets a duplicate row.
+  """
+  payload = {
+    "registration_id": str(uuid.uuid4()),          # created ONCE, reused on retries
+    "domain": domain,
+    "service_host": service_host,
+    "service_port": service_port,
+    "time_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+  }
+  body = json.dumps(payload).encode()
+
+  for attempt in range(3):
+    req = urllib.request.Request(JAVA_URL, data=body, method="POST", headers={
+      "Content-Type": "application/json",
+      "Authorization": f"Bearer {REGISTER_TOKEN}",
+    })
+    try:
+      with urllib.request.urlopen(req, timeout=3) as resp:
+        log(f"Registration sent: {resp.status} {resp.read().decode()}")
+        return
+    except urllib.error.HTTPError as e:
+      if e.code != 503:                            # 400/401/413: our mistake, retry won't help
+        log(f"Registration rejected: {e.code} {e.read().decode()}")
+        return
+      log("Database busy, retrying...")
+    except (urllib.error.URLError, TimeoutError) as e:
+      log(f"Java not reachable ({e}), retrying...")
+    time.sleep(2)
+
+  log("Registration NOT saved after 3 tries")
+
 
 server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -40,17 +81,24 @@ while True:
         log(f"Message: {data.decode()}")
         raw_request = data.decode()
         request = json.loads(raw_request)
-        if isinstance(request, dict):
-          print(request.get("type"))
+        # register_conn.py sends a list: [dns records..., {"request_type": "register", ...}]
+        registration = None
+        if isinstance(request, list):
+          for item in request:
+            if isinstance(item, dict) and item.get("request_type") == "register":
+              registration = item
 
-          if request.get("type") == "register":
-            connection: str = str(client_address[0]) + ":" + str(client_address[1])
-            print(f"Registering Connection {connection}")
-            print(f"Before adding connections: {connections.connections}")
-            connections.add_connection(connection)
-            print(f"After adding connections: {connections.connections}")
-            client_sock.sendall(b"Connection Added!")
-            break
+        if registration:
+          log(f"Registration received for {registration.get('domain')}")
+          threading.Thread(
+            target=send_registration,
+            args=(registration.get("domain"),
+                  registration.get("service_host"),
+                  registration.get("service_port")),
+            daemon=True,
+          ).start()
+          client_sock.sendall(b"Registration received!")
+          break
 
           
         file = write_request(data.decode())
@@ -71,7 +119,6 @@ while True:
         break
 
     client_sock.close()
-    connections.remove_connection(connection)
     print(connections.connections)
     log("[-] Socket Recycled. Waiting for brand new connection...")
     

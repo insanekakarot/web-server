@@ -76,7 +76,7 @@ def check_DNS():
   
 
 
-registration = {"request_type": "register", "domain": "xyz.com"}
+registration = {"request_type": "register", "domain": "xyz.com", "service_host": HOST, "service_port": PORT}
 # print(payload)
 is_connected = ping.check_ping(EDGE_HOST)
 if is_connected:

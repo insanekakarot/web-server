@@ -15,11 +15,26 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+
 public class Main {
 
     static final String TOKEN = System.getenv("REGISTER_TOKEN");
     static final int MAX_BODY_BYTES = 4096;
     static final ObjectMapper JSON = new ObjectMapper();
+    static final String DB_URL = "jdbc:postgresql://127.0.0.1:5432/web_server";
+    static final String DB_USER = "registration_writer";
+    static final String DB_PASSWORD = System.getenv("DB_PASSWORD");
+    static final String INSERT_SQL = """
+               INSERT INTO registrations 
+                (registration_id, domain, service_host, service_port, time_utc, sender_ip)
+                VALUES (?, ?, ?::inet, ?, ?, ?::inet)
+                ON CONFLICT (registration_id) DO NOTHING
+    """;
+
 
     // One registration, after it has been read and checked
     record Registration(UUID id, String domain, String serviceHost, int servicePort, OffsetDateTime timeUtc) {}
@@ -32,10 +47,17 @@ public class Main {
     }
 
     public static void main(String[] args) throws IOException {
-        if (TOKEN == null || TOKEN.isBlank()) {
+        if (TOKEN == null || TOKEN.isBlank()) { 
             System.out.println("REGISTER_TOKEN is not set. Stopping.");
             return;
         }
+
+        if (DB_PASSWORD == null || DB_PASSWORD.isBlank()) {
+            System.out.println("DB_PASSWORD is not set. Stopping.");
+            return;
+        }
+
+
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 1200), 0);
         server.createContext("/register", Main::handleRegister);
         server.start();
@@ -71,8 +93,22 @@ public class Main {
             return;
         }
 
-        System.out.println("Valid: " + reg);
-        reply(exchange, 200, "valid");
+        String senderIp = exchange.getRemoteAddress().getAddress().getHostAddress();
+        try {
+            if (save(reg, senderIp)) {
+                reply(exchange, 201, "saved");
+            }
+            else {
+                reply(exchange, 200, "already saved");
+            }
+        } catch (SQLException e) {
+            if ("22P02".equals(e.getSQLState())) {
+                reply(exchange, 400, "service host is not valid");
+                return ;
+            }
+            System.out.println("Database error:" + e.getMessage());
+            reply(exchange, 503, "Database not available");
+        }
     }
 
     // Turns the body text into a Registration, or throws BadField naming the problem
@@ -118,6 +154,19 @@ public class Main {
         }
 
         return new Registration(id, domain, serviceHost, servicePort, timeUtc);
+    }
+
+    static boolean save(Registration reg, String senderIp) throws SQLException {
+        try (Connection db = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+        PreparedStatement stmt = db.prepareStatement(INSERT_SQL)){
+            stmt.setObject(1, reg.id());
+            stmt.setString(2, reg.domain());
+            stmt.setString(3, reg.serviceHost());
+            stmt.setInt(4, reg.servicePort());
+            stmt.setObject(5, reg.timeUtc());
+            stmt.setString(6, senderIp);
+            return stmt.executeUpdate() == 1;
+        }
     }
 
     // Returns a required text field, or throws BadField if it is missing or empty
